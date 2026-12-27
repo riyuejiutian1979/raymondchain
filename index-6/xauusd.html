@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>RAYC-A · 喜盈余额宝</title>
+<script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+<style>
+:root{
+  --bg:#12060a;--panel:#1f0a10;--panel2:#2a0d15;--line:#5a1f2c;--muted:#c9a0a8;
+  --white:#fff5f2;--red:#e11d48;--red2:#be123c;--gold:#f5c451;--gold2:#d99b2b;
+  --green:#34d399;--cyan:#67e8f9
+}
+*{box-sizing:border-box}
+body{
+  margin:0;min-height:100vh;color:var(--white);
+  font:14px Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+  background:
+    radial-gradient(ellipse at 12% 6%,#7a1029 0,transparent 38%),
+    radial-gradient(ellipse at 90% 88%,#5c0d1f 0,transparent 34%),
+    radial-gradient(ellipse at 50% 50%,#3a0a14 0,transparent 70%),
+    #12060a;
+  overflow-x:hidden;padding:24px
+}
+/* 区块链网格 + 节点连线背景 */
+body:before{
+  content:"";position:fixed;inset:0;pointer-events:none;opacity:.28;
+  background-image:
+    linear-gradient(#f5c45114 1px,transparent 1px),
+    linear-gradient(90deg,#f5c45114 1px,transparent 1px),
+    radial-gradient(#f5c45155 1.2px,transparent 1.2px);
+  background-size:34px 34px,34px 34px,34px 34px;
+}
+body:after{
+  content:"⛓  ◈  ₿  ◈  ⛓";position:fixed;right:-20px;bottom:6px;
+  color:#f5c45112;font-size:92px;letter-spacing:10px;transform:rotate(-14deg);
+  pointer-events:none;font-weight:900
+}
+.container{
+  position:relative;z-index:1;max-width:1420px;min-height:calc(100vh - 48px);
+  margin:0 auto;background:#1a0810;border:1px solid #7a2436;border-radius:22px;
+  overflow:hidden;display:grid;grid-template-columns:205px minmax(0,1fr);
+  box-shadow:0 28px 90px #0009,0 0 0 1px #f5c45122 inset
+}
+.sidebar{background:#150610;border-right:1px solid #5a1f2c;padding:25px 14px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:11px;padding:0 10px 28px;font-size:16px;font-weight:800;letter-spacing:.5px;color:#fff1ec}
+.brandmark{
+  width:34px;height:34px;border-radius:11px;display:grid;place-items:center;
+  background:linear-gradient(145deg,#f5c451,#e11d48);font-size:21px;color:#2a0d15;
+  box-shadow:0 5px 18px #e11d4855;font-weight:900
+}
+.nav-caption{font-size:10px;letter-spacing:1.7px;color:#9a6b74;padding:8px 11px}
+.nav-item{display:flex;align-items:center;gap:11px;padding:11px 12px;margin:2px 0;border-radius:8px;color:#e7c3c9;text-decoration:none;font-size:12px}
+.nav-item.active,.nav-item:hover{background:linear-gradient(90deg,#e11d48,#be123c);color:#fff;box-shadow:0 5px 18px #e11d4844}
+.nav-icon{width:17px;text-align:center;font-size:15px}
+.side-foot{margin-top:auto;padding:18px 10px 5px;color:#9a6b74;font-size:11px;line-height:1.8}
+main{min-width:0;padding:25px 27px 30px}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 21px;flex-wrap:wrap}
+.welcome h1{margin:0 0 5px;font-size:22px;color:#fff5f2;letter-spacing:.1px}
+.welcome p{margin:0;color:var(--muted);font-size:12px}
+.top-actions{display:flex;align-items:center;gap:10px}
+.wallet{font:11px ui-monospace,monospace;color:#ffe9e4;background:#2a0d15;border:1px solid #7a2436;border-radius:30px;padding:9px 13px}
+.connect-btn{
+  border:0;border-radius:8px;padding:10px 17px;color:#2a0d15;font-weight:800;cursor:pointer;
+  background:linear-gradient(100deg,#f5c451,#e11d48);box-shadow:0 5px 18px #e11d4844
+}
+.connect-btn:hover,button.main:hover{filter:brightness(1.08);transform:translateY(-1px)}
+.connect-btn:disabled{opacity:.55;cursor:not-allowed}
+#netWarn{margin-bottom:14px;display:none}
+#netWarn.show{display:block}
+.dashboard-grid{display:grid;grid-template-columns:minmax(275px,.88fr) minmax(0,1.65fr);gap:16px;align-items:start}
+.leftcol,.rightcol{display:flex;flex-direction:column;gap:16px;min-width:0}
+.card{
+  position:relative;background:linear-gradient(145deg,#260b13,#1a0810);
+  border:1px solid #5a1f2c;border-radius:13px;padding:18px;
+  box-shadow:0 8px 25px #00000022;margin:0;overflow:hidden
+}
+.card:before{
+  content:"";position:absolute;top:0;left:18px;right:18px;height:1px;
+  background:linear-gradient(90deg,transparent,#f5c45188,transparent)
+}
+.card h2{display:flex;align-items:center;gap:8px;font-size:14px;margin:0 0 15px;color:#fff5f2;font-weight:700}
+.card h2:after{content:"";height:1px;flex:1;background:linear-gradient(90deg,#7a2436,transparent);margin-left:5px}
+.info-row{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #3a111c;font-size:11px}
+.info-row:last-child{border-bottom:0}
+.label{color:#c9a0a8}
+.value{font-weight:650;color:#ffe9e4;text-align:right;word-break:break-word}
+#walletBalance{color:#f5c451;font-size:17px}
+#totalPending{color:#34d399}
+#totalClaimed{color:#67e8f9}
+#totalPrincipal{color:#f5c451}
+input{width:100%;padding:12px;background:#160710;border:1px solid #7a2436;border-radius:8px;color:#fff;font-size:13px;outline:none;margin:8px 0}
+input:focus{border-color:#f5c451;box-shadow:0 0 0 3px #f5c45122}
+button.main{
+  width:100%;margin-top:10px;padding:12px 15px;border:0;border-radius:8px;
+  background:linear-gradient(100deg,#e11d48,#be123c);color:#fff;font-weight:750;font-size:13px;
+  cursor:pointer;box-shadow:0 5px 18px #e11d4833
+}
+button.gold{background:linear-gradient(100deg,#f5c451,#d99b2b);color:#2a0d15}
+.btn-row{display:flex;gap:9px;margin-bottom:12px}
+.btn-row button.main{width:auto;flex:1;margin:0}
+.order{background:#160710;border:1px solid #5a1f2c;border-radius:10px;padding:14px;margin:0 0 10px;font-size:12px}
+.order-head{display:flex;justify-content:space-between;gap:8px;margin-bottom:9px;padding-bottom:9px;border-bottom:1px solid #3a111c}
+.order-id{background:#3a111c;color:#f5c451;padding:4px 9px;border-radius:20px;font-size:10px;font-weight:700}
+.status{padding:4px 9px;border-radius:20px;font-size:10px;white-space:nowrap}
+.s-staking{background:#f59e0b22;color:#fbbf24}
+.s-mature{background:#10b98122;color:#34d399}
+.s-done{background:#7777aa22;color:#a6a6c5}
+.order-actions{display:flex;gap:8px;margin-top:10px}
+.btn-sm{flex:1;text-align:center;padding:9px;border-radius:7px;font-size:11px;font-weight:650;cursor:pointer;border:0;color:#fff}
+.btn-claim{background:#0f766e}.btn-withdraw{background:#be123c}.btn-disabled{background:#3a111c;color:#888;cursor:not-allowed}
+.loading{text-align:center;padding:18px;color:#c9a0a8;font-size:12px}
+.err{color:#ff899a;font-size:12px;text-align:center;padding:8px}
+.hint{font-size:11px;color:#c9a0a8;margin-top:8px;line-height:1.65}
+.net-warn{background:#5b1c35;border:1px solid #b84b73;color:#ffd3df;padding:12px;border-radius:9px;font-size:12px}
+.net-warn button{background:#b93358;color:white;border:0;padding:6px 12px;border-radius:7px}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#2a0d15;border:1px solid #f5c451;color:#fff5f2;padding:11px 22px;border-radius:30px;font-size:13px;display:none;z-index:999}
+.toast.show{display:block}
+footer{text-align:left;color:#9a6b74;font-size:10px;margin-top:6px;padding:0 3px}
+.header-left{display:flex;align-items:center;gap:14px;min-width:0}
+.mobile-menu-toggle{display:none;width:42px;height:42px;flex:0 0 42px;border:1px solid #7a2436;border-radius:11px;background:#260b13;align-items:center;justify-content:center;flex-direction:column;gap:5px;cursor:pointer}
+.mobile-menu-toggle span{display:block;width:19px;height:2px;border-radius:2px;background:#f5c451}
+.mobile-menu-backdrop{display:none}
+@media(max-width:950px){
+  body{padding:12px}.container{grid-template-columns:70px minmax(0,1fr)}
+  .sidebar{padding:20px 7px}.brand{justify-content:center;padding:0 0 24px}
+  .brand-name,.nav-caption,.nav-text,.side-foot{display:none}
+  .nav-item{justify-content:center;padding:12px 4px}
+  .dashboard-grid{grid-template-columns:1fr}
+  .leftcol{display:grid;grid-template-columns:1fr 1fr}
+  .leftcol .card:first-child{grid-column:1/-1}
+}
+@media(max-width:600px){
+  body{padding:0}.container{display:block;min-height:100vh;border-radius:0;border:0}
+  .mobile-menu-toggle{display:flex}
+  .topbar{align-items:center;flex-wrap:nowrap;gap:8px}
+  .header-left{gap:10px;flex:1}
+  .welcome h1{font-size:20px}.welcome p{font-size:11px}
+  .top-actions{flex:0 0 auto;max-width:48%;align-items:flex-end}
+  .wallet{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sidebar{display:flex!important;position:fixed;z-index:1002;left:0;top:0;bottom:0;width:min(290px,82vw);height:100dvh;min-height:100vh;padding:24px 15px 18px;transform:translateX(-105%);transition:transform .24s ease;box-shadow:16px 0 45px #0009;border-right:1px solid #7a2436;overflow-y:auto}
+  .sidebar.mobile-open{transform:translateX(0)}
+  .brand{justify-content:flex-start;padding:0 8px 26px}
+  .brand-name,.nav-caption,.nav-text,.side-foot{display:block}
+  .nav-item{justify-content:flex-start;padding:12px 12px;margin:3px 0;font-size:13px}
+  .mobile-menu-backdrop{display:block;position:fixed;z-index:1001;inset:0;background:rgba(4,4,17,.68);opacity:0;visibility:hidden;transition:opacity .24s,visibility .24s;backdrop-filter:blur(3px)}
+  .mobile-menu-backdrop.visible{opacity:1;visibility:visible}
+  body.menu-open{overflow:hidden}
+  .dashboard-grid{grid-template-columns:1fr}.leftcol{display:flex}.card{padding:16px}.info-row{font-size:11px}
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <aside class="sidebar">
+    <div class="brand"><span class="brandmark">₿</span><span class="brand-name">RAYC 喜盈宝</span></div>
+    <div class="nav-caption">MENU</div>
+    <a class="nav-item active" href="#"><span class="nav-icon">◈</span><span class="nav-text">余额宝 Staking</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">▣</span><span class="nav-text">钱包 Wallet</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">◎</span><span class="nav-text">个人资料 Profile</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">⚙</span><span class="nav-text">设置 Setting</span></a>
+    <div class="nav-caption">PREFERENCES</div>
+    <a class="nav-item" href="#"><span class="nav-icon">◐</span><span class="nav-text">主题 Theme</span></a>
+    <div class="side-foot">SECURE ON-CHAIN STAKING<br>BNB SMART CHAIN · BSC 56</div>
+  </aside>
+  <div class="mobile-menu-backdrop" id="mobileMenuBackdrop"></div>
+  <main>
+    <header class="topbar">
+      <div class="header-left">
+        <button type="button" class="mobile-menu-toggle" id="mobileMenuToggle" aria-label="打开导航菜单" aria-expanded="false"><span></span><span></span><span></span></button>
+        <div class="welcome"><h1>Staking</h1><p>喜盈余额宝 · 链上生息，天天有息</p></div>
+      </div>
+      <div class="top-actions"><div class="wallet" id="walletInfo">未连接</div><button class="connect-btn" id="connectBtn">连接钱包</button></div>
+    </header>
+    <div id="netWarn" class="net-warn"></div>
+    <div class="dashboard-grid">
+      <div class="leftcol">
+        <section class="card">
+          <h2>◈ Staking Wallet</h2>
+          <div class="info-row"><span class="label">钱包余额 · WALLET BALANCE</span><span class="value" id="walletBalance">-</span></div>
+          <div class="info-row"><span class="label">我的总本金 · STAKED</span><span class="value" id="totalPrincipal">-</span></div>
+          <div class="info-row"><span class="label">累计已领收益 · REWARD CLAIMED</span><span class="value" id="totalClaimed">-</span></div>
+          <div class="info-row"><span class="label">待领取收益 · CLAIMABLE</span><span class="value" id="totalPending">-</span></div>
+          <div class="info-row"><span class="label">待领推荐奖 · REF PENDING</span><span class="value" id="pendingRef">-</span></div>
+          <div class="info-row"><span class="label">待领级别奖 · LEVEL PENDING</span><span class="value" id="pendingLvl">-</span></div>
+          <div class="hint">◉ BNB Smart Chain · 钱包资产与链上存单实时读取</div>
+        </section>
+        <section class="card">
+          <h2>✧ Staking Reward</h2>
+          <div class="info-row"><span class="label">结算方式</span><span class="value">每日计息 · 30 天领取</span></div>
+          <div class="info-row"><span class="label">收益资产</span><span class="value" id="tokenName">RAYC-A</span></div>
+          <div class="info-row"><span class="label">出局规则</span><span class="value">利息达本金 1.8 倍</span></div>
+          <div class="hint">本金 60 天内提取会扣除已领利息，超过 60 天全额返还。</div>
+        </section>
+      </div>
+      <div class="rightcol">
+        <section class="card">
+          <h2>◈ 投资 <span style="font-size:10px;color:#c9a0a8;font-weight:400;margin-left:auto">INVEST</span></h2>
+          <div style="font-size:11px;color:#c9a0a8;margin:12px 0 5px">投资数量（<span class="tokenName">RAYC-A</span>）</div>
+          <input id="depositAmount" type="number" placeholder="输入投资数量" step="0.01">
+          <div class="hint">💡 日利率 0.5%，30 天可领一次收益。推荐奖按投资额分档：10 万拿一代 1%，20 万拿一代+二代各 1%。</div>
+          <button class="main" id="depositBtn">Approve & Invest · 立即投资</button>
+          <div class="err" id="depositMsg"></div>
+        </section>
+        <section class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px">
+            <h2 style="margin:0;flex:1">▤ 我的订单</h2><span style="font-size:10px;color:#c9a0a8">MY ORDERS</span>
+          </div>
+          <div class="btn-row">
+            <button class="main" id="claimInterestBtn">🎁 领取收益</button>
+            <button class="main gold" id="claimRefBtn">领取推荐奖</button>
+            <button class="main gold" id="claimLvlBtn">领取级别奖</button>
+          </div>
+          <div class="btn-row">
+            <input id="reinvestAmount" type="number" placeholder="用待领收益复投" style="flex:1;margin:0">
+            <button class="main" id="reinvestBtn" style="flex:0 0 110px;margin:0">复投</button>
+          </div>
+          <div id="ordersBox"><div class="loading">加载中...</div></div>
+        </section>
+        <section class="card">
+          <h2>◈ 伞下信息 <span style="font-size:10px;color:#c9a0a8;font-weight:400;margin-left:auto">TEAM</span></h2>
+          <div class="info-row"><span class="label">当前级别</span><span class="value" id="level">-</span></div>
+          <div class="info-row"><span class="label">伞下业绩</span><span class="value" id="teamVolume">-</span></div>
+          <div class="info-row"><span class="label">伞下人数</span><span class="value" id="teamCount">-</span></div>
+          <div class="info-row"><span class="label">直推人数</span><span class="value" id="directCount">-</span></div>
+          <div class="info-row"><span class="label">下一级别门槛</span><span class="value" id="nextThreshold">-</span></div>
+          <div style="background:#3a111c;border-radius:8px;height:12px;overflow:hidden;margin-top:8px"><div id="progressBar" style="background:linear-gradient(90deg,#e11d48,#f5c451);height:100%;width:0"></div></div>
+          <div class="hint" id="progressText">升级进度 0%</div>
+        </section>
+      </div>
+    </div>
+    <footer>⚡ 每日计息 · 30 天领取 · 60 天本金规则 · 1.8 倍出局 · Secured by Smart Contract</footer>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ==================== 合约配置 ====================
+const CONTRACT_ADDRESS = "0x1795903250Eb062Ba40CA9Fa907da7AD97FF0820";
+const RAYC_ADDRESS = "0x0E80f1b2C6A997197bEc630b18fbe23D0F68B620";
+const REF_ADDRESS = "0x2EA13E42C0e05678D50d010Ca2D390742626EA9e";
+const CHAIN_ID = 56;
+
+const ABI = [
+  "function deposit(uint256 amount)",
+  "function claimInterest()",
+  "function reinvest(uint256 amount)",
+  "function withdrawPrincipal(uint256 orderId)",
+  "function claimRefReward()",
+  "function claimLevelReward()",
+  "function inject(uint256 amount)",
+  "function emergencyWithdraw(uint256 amount)",
+  "function setBlacklist(address user,bool status)",
+  "function setLevelThreshold(uint8 lv,uint256 v)",
+  "function setLevelRatio(uint8 lv,uint256 v)",
+  "function setRefRatio(uint256 r1,uint256 r2)",
+  "function getOrderCount(address user) view returns (uint256)",
+  "function getPendingInterest(address user) view returns (uint256)",
+  "function getTeamInfo(address user) view returns (uint256,uint256,uint256,uint8,uint256,uint256,uint256)",
+  "function getGlobalStats() view returns (uint256,uint256,uint256,uint256,uint256,uint256,uint256)",
+  "function getUsers(uint256 start,uint256 count) view returns (address[])",
+  "function getUserDetail(address user) view returns (uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint8,address,uint256,uint256)",
+  "function orders(address,uint256) view returns (uint256,uint256,uint256,uint256,bool,bool)",
+  "function principal(address) view returns (uint256)",
+  "function pendingInterest(address) view returns (uint256)",
+  "function claimedInterest(address) view returns (uint256)",
+  "function pendingRefReward(address) view returns (uint256)",
+  "function claimedRefReward(address) view returns (uint256)",
+  "function pendingLevelReward(address) view returns (uint256)",
+  "function claimedLevelReward(address) view returns (uint256)",
+  "function level(address) view returns (uint8)",
+  "function exited(address) view returns (bool)",
+  "function blacklisted(address) view returns (bool)",
+  "function owner() view returns (address)",
+  "function refRatio1() view returns (uint256)",
+  "function refRatio2() view returns (uint256)",
+  "function levelThreshold(uint256) view returns (uint256)",
+  "function levelRatio(uint256) view returns (uint256)"
+];
+const ERC20_ABI = [
+  "function balanceOf(address) view returns (uint256)",
+  "function approve(address,uint256) returns (bool)",
+  "function allowance(address,address) view returns (uint256)",
+  "function decimals() view returns (uint8)"
+];
+
+let provider, signer, contract, token, userAddr, decimals = 18, tokenSymbol = "RAYC-A";
+const $ = id => document.getElementById(id);
+
+function toast(msg, ms=2500){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove("show"),ms); }
+function fmt(v){ if(v===undefined||v===null) return "0"; try{ return Number(ethers.utils.formatUnits(v, decimals)).toLocaleString(undefined,{maximumFractionDigits:4}); }catch(e){ return "0"; } }
+function parse(v){ return ethers.utils.parseUnits(String(v), decimals); }
+function fmtTime(ts){ if(!ts||Number(ts)===0) return "-"; const d=new Date(Number(ts)*1000); const p=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}/${p(d.getMonth()+1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; }
+
+// ==================== 多钱包兼容 ====================
+function getInjectedProvider(){
+  if (window.ethereum) return window.ethereum;
+  if (window.okxwallet && window.okxwallet.ethereum) return window.okxwallet.ethereum;
+  if (window.binancew3w && window.binancew3w.ethereum) return window.binancew3w.ethereum;
+  if (window.tokenpocket && window.tokenpocket.ethereum) return window.tokenpocket.ethereum;
+  if (window.trustwallet && window.trustwallet.ethereum) return window.trustwallet.ethereum;
+  if (window.coinbaseWalletExtension) return window.coinbaseWalletExtension;
+  return null;
+}
+
+async function connectWallet(){
+  const connectBtn = $("connectBtn");
+  connectBtn.disabled = true; connectBtn.textContent = "连接中...";
+  try {
+    const inj = getInjectedProvider();
+    if (!inj) {
+      alert("未检测到钱包！\n\n请在 TP钱包 / 小狐狸 / 欧易 / 币安 / Trust Wallet 的 DApp 浏览器中打开本页面。");
+      connectBtn.disabled = false; connectBtn.textContent = "连接钱包"; return;
+    }
+    await inj.request({ method: "eth_requestAccounts" });
+    provider = new ethers.providers.Web3Provider(inj);
+    const net = await provider.getNetwork();
+    if (Number(net.chainId) !== CHAIN_ID) {
+      const w = $("netWarn"); w.classList.add("show");
+      w.innerHTML = `⚠️ 当前网络错误（当前 ${net.chainId}，需要 56），请切换到 BSC 主网 <button id="switchNetBtn">切换网络</button>`;
+      document.getElementById("switchNetBtn").onclick = async () => {
+        try { await inj.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x38" }] }); window.location.reload(); }
+        catch (e) { alert("切换失败，请手动切换到 BSC 主网"); }
+      };
+      connectBtn.disabled = false; connectBtn.textContent = "连接钱包"; return;
+    }
+    $("netWarn").classList.remove("show");
+    signer = provider.getSigner();
+    userAddr = await signer.getAddress();
+    $("walletInfo").textContent = userAddr.slice(0,6) + "..." + userAddr.slice(-4);
+    connectBtn.textContent = "已连接"; connectBtn.disabled = false;
+
+    contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+    token = new ethers.Contract(RAYC_ADDRESS, ERC20_ABI, signer);
+    try { decimals = await token.decimals(); } catch(e) { decimals = 18; }
+    document.querySelectorAll(".tokenName").forEach(el => el.textContent = tokenSymbol);
+
+    await refreshAll();
+    inj.on && inj.on("accountsChanged", () => window.location.reload());
+    inj.on && inj.on("chainChanged", () => window.location.reload());
+  } catch (err) {
+    console.error(err); connectBtn.disabled = false; connectBtn.textContent = "连接钱包";
+    const msg = err.message || String(err);
+    alert(msg.includes("User rejected") || msg.includes("4001") ? "您已拒绝连接请求" : "连接失败: " + msg);
+  }
+}
+
+// ==================== 刷新 ====================
+async function refreshAll(){
+  if (!contract || !userAddr) return;
+  try {
+    const bal = await token.balanceOf(userAddr);
+    $("walletBalance").textContent = fmt(bal) + " " + tokenSymbol;
+
+    const d = await contract.getUserDetail(userAddr);
+    // d: 0 principal,1 pendingInterest,2 claimedInterest,3 pendingRef,4 claimedRef,5 pendingLvl,6 claimedLvl,7 level,8 upline,9 claimCount,10 pendingClaimCount
+    $("totalPrincipal").textContent = fmt(d[0]) + " " + tokenSymbol;
+    $("totalPending").textContent = fmt(d[1]) + " " + tokenSymbol;
+    $("totalClaimed").textContent = fmt(d[2]) + " " + tokenSymbol;
+    $("pendingRef").textContent = fmt(d[3]) + " " + tokenSymbol;
+    $("pendingLvl").textContent = fmt(d[5]) + " " + tokenSymbol;
+
+    const cnt = await contract.getOrderCount(userAddr);
+    let html = "";
+    for (let i = 0; i < Number(cnt); i++){
+      const o = await contract.orders(userAddr, i);
+      // o: 0 principal,1 depositTime,2 lastSettleTime,3 claimedInterest,4 isReinvest,5 active
+      const active = o[5];
+      const isReinvest = o[4];
+      const depositTime = Number(o[1]);
+      const now = Math.floor(Date.now()/1000);
+      const mature = now - depositTime >= 60*86400;
+      const statusClass = !active ? "s-done" : (mature ? "s-mature" : "s-staking");
+      const statusText = !active ? "✅ 已提取" : (mature ? "🔓 可全额提取" : "⏳ 60天内提取扣已领利息");
+      html += `
+        <div class="order">
+          <div class="order-head">
+            <span class="order-id">订单 #${i} · ${isReinvest ? "复投" : "首次投资"}</span>
+            <span class="status ${statusClass}">${statusText}</span>
+          </div>
+          <div class="info-row"><span class="label">本金</span><span class="value">${fmt(o[0])} ${tokenSymbol}</span></div>
+          <div class="info-row"><span class="label">投入时间</span><span class="value">${fmtTime(o[1])}</span></div>
+          <div class="info-row"><span class="label">已领利息</span><span class="value">${fmt(o[3])} ${tokenSymbol}</span></div>
+          ${active ? `<div class="order-actions">
+            <button class="btn-sm btn-withdraw" onclick="withdrawOne(${i})">提取本金</button>
+          </div>` : ''}
+        </div>`;
+    }
+    $("ordersBox").innerHTML = Number(cnt) === 0 ? '<div class="loading">暂无订单，快去投资吧 🚀</div>' : html;
+
+    const t = await contract.getTeamInfo(userAddr);
+    // t: 0 teamVolume,1 teamCount,2 directCount,3 level,4 curThreshold,5 nextThreshold,6 progressBps
+    $("level").textContent = "T" + t[3];
+    $("teamVolume").textContent = fmt(t[0]) + " " + tokenSymbol;
+    $("teamCount").textContent = t[1].toString();
+    $("directCount").textContent = t[2].toString();
+    $("nextThreshold").textContent = fmt(t[5]) + " " + tokenSymbol;
+    const pct = Number(t[6]) / 100;
+    $("progressBar").style.width = Math.min(pct, 100) + "%";
+    $("progressText").textContent = "升级进度 " + pct.toFixed(2) + "%";
+  } catch (err) { console.error(err); }
+}
+
+// ==================== 操作 ====================
+window.withdrawOne = async function(orderId){
+  try {
+    const o = await contract.orders(userAddr, orderId);
+    const mature = Math.floor(Date.now()/1000) - Number(o[1]) >= 60*86400;
+    const msg = mature ? "已满 60 天，全额返还本金，确定提取？" : "未满 60 天，将扣除该订单已领利息后返还剩余本金，确定提取？";
+    if (!confirm(msg)) return;
+    const tx = await contract.withdrawPrincipal(orderId);
+    toast("提交中..."); await tx.wait(); toast("✅ 提取成功"); await refreshAll();
+  } catch(err){ console.error(err); toast("❌ " + (err.reason || err.message)); }
+};
+
+async function doDeposit(){
+  try {
+    if (!contract) { alert("请先连接钱包"); return; }
+    const amt = $("depositAmount").value;
+    if (!amt || Number(amt) <= 0) { toast("请输入有效数量"); return; }
+    const amount = parse(amt);
+    const bal = await token.balanceOf(userAddr);
+    if (bal.lt(amount)) { toast("余额不足"); return; }
+    const allowance = await token.allowance(userAddr, CONTRACT_ADDRESS);
+    if (allowance.lt(amount)) {
+      toast("授权中...");
+      const atx = await token.approve(CONTRACT_ADDRESS, ethers.constants.MaxUint256);
+      await atx.wait();
+    }
+    const tx = await contract.deposit(amount);
+    toast("投资中..."); await tx.wait(); toast("✅ 投资成功");
+    $("depositAmount").value = ""; await refreshAll();
+  } catch(err) { console.error(err); toast("❌ " + (err.reason || err.message)); }
+}
+
+async function doReinvest(){
+  try {
+    if (!contract) { alert("请先连接钱包"); return; }
+    const amt = $("reinvestAmount").value;
+    if (!amt || Number(amt) <= 0) { toast("请输入有效数量"); return; }
+    const tx = await contract.reinvest(parse(amt));
+    toast("复投中..."); await tx.wait(); toast("✅ 复投成功");
+    $("reinvestAmount").value = ""; await refreshAll();
+  } catch(err){ console.error(err); toast("❌ " + (err.reason || err.message)); }
+}
+
+async function doClaimInterest(){
+  try { if(!contract){alert("请先连接钱包");return;} const tx = await contract.claimInterest(); toast("提交中..."); await tx.wait(); toast("✅ 收益已领取"); await refreshAll(); }
+  catch(err){ console.error(err); toast("❌ " + (err.reason || err.message)); }
+}
+async function doClaimRef(){
+  try { if(!contract){alert("请先连接钱包");return;} const tx = await contract.claimRefReward(); toast("提交中..."); await tx.wait(); toast("✅ 推荐奖已领取"); await refreshAll(); }
+  catch(err){ console.error(err); toast("❌ " + (err.reason || err.message)); }
+}
+async function doClaimLvl(){
+  try { if(!contract){alert("请先连接钱包");return;} const tx = await contract.claimLevelReward(); toast("提交中..."); await tx.wait(); toast("✅ 级别奖已领取"); await refreshAll(); }
+  catch(err){ console.error(err); toast("❌ " + (err.reason || err.message)); }
+}
+
+$("connectBtn").onclick = connectWallet;
+$("depositBtn").onclick = doDeposit;
+$("claimInterestBtn").onclick = doClaimInterest;
+$("claimRefBtn").onclick = doClaimRef;
+$("claimLvlBtn").onclick = doClaimLvl;
+$("reinvestBtn").onclick = doReinvest;
+
+window.addEventListener("load", async () => {
+  const inj = getInjectedProvider();
+  if (inj) { try { const accs = await inj.request({ method: "eth_accounts" }); if (accs && accs.length > 0) connectWallet(); } catch(e) {} }
+});
+setInterval(() => { if (userAddr) refreshAll(); }, 30000);
+</script>
+<script>
+(function(){
+  const sidebar=document.querySelector('.sidebar'),toggle=document.getElementById('mobileMenuToggle'),backdrop=document.getElementById('mobileMenuBackdrop');
+  if(!sidebar||!toggle||!backdrop)return;
+  function openMenu(){sidebar.classList.add('mobile-open');backdrop.classList.add('visible');document.body.classList.add('menu-open');toggle.setAttribute('aria-expanded','true');}
+  function closeMenu(){sidebar.classList.remove('mobile-open');backdrop.classList.remove('visible');document.body.classList.remove('menu-open');toggle.setAttribute('aria-expanded','false');}
+  toggle.addEventListener('click',function(){sidebar.classList.contains('mobile-open')?closeMenu():openMenu();});
+  backdrop.addEventListener('click',closeMenu);
+  sidebar.querySelectorAll('.nav-item').forEach(function(link){link.addEventListener('click',closeMenu);});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape')closeMenu();});
+  window.addEventListener('resize',function(){if(window.innerWidth>600)closeMenu();});
+})();
+</script>
+</body>
+</html>
