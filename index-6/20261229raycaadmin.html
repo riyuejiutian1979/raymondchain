@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAYC-A 完整代币控制台 (V3 转移版)</title>
+    <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+    <style>
+        :root { --bg: #0b0f19; --card: #141b2b; --txt: #e2e8f0; --muted: #94a3b8; --primary: #3b82f6; --success: #10b981; --danger: #ef4444; --warning: #f59e0b; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+        body { background: var(--bg); color: var(--txt); padding: 20px; display: flex; justify-content: center; min-height: 100vh; }
+        .container { width: 100%; max-width: 1000px; display: flex; flex-direction: column; gap: 20px; }
+        
+        .header { display: flex; justify-content: space-between; align-items: center; background: var(--card); padding: 15px 25px; border-radius: 12px; border: 1px solid #1e293b; }
+        .header h1 { font-size: 20px; color: #fcd34d; }
+        .wallet-btn { background: var(--primary); color: white; border: none; padding: 10px 20px; border-radius: 8px; font-weight: bold; cursor: pointer; }
+        .wallet-info { font-family: monospace; background: #0f172a; padding: 8px 12px; border-radius: 8px; color: var(--success); border: 1px solid #1e293b; display: none; }
+
+        .grid-data { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 15px; }
+        .data-card { background: var(--card); padding: 20px; border-radius: 12px; border: 1px solid #1e293b; display: flex; flex-direction: column; gap: 8px; }
+        .data-card .label { color: var(--muted); font-size: 13px; }
+        .data-card .value { font-size: 18px; font-weight: bold; color: #60a5fa; word-break: break-all;}
+
+        .panel { background: var(--card); padding: 25px; border-radius: 12px; border: 1px solid #1e293b; margin-bottom: 15px; display: none;}
+        .panel h3 { color: #fcd34d; margin-bottom: 15px; border-bottom: 1px solid #1e293b; padding-bottom: 10px; font-size: 16px; }
+        .form-row { display: flex; gap: 15px; margin-bottom: 15px; align-items: flex-end; flex-wrap: wrap; }
+        .form-group { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 6px; }
+        label { color: var(--muted); font-size: 13px; }
+        input, select, textarea { background: #0f172a; border: 1px solid #334155; color: white; padding: 12px; border-radius: 8px; font-size: 14px; outline: none; width: 100%;}
+        input:focus, select:focus, textarea:focus { border-color: var(--primary); }
+        textarea { resize: vertical; min-height: 80px; font-family: monospace; }
+        button { padding: 12px 20px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; color: white; font-size: 14px; white-space: nowrap;}
+        
+        .btn-green { background: var(--success); }
+        .btn-red { background: var(--danger); }
+        .btn-blue { background: var(--primary); }
+        .btn-orange { background: var(--warning); color: #000; }
+        .btn-purple { background: #8b5cf6; }
+
+        /* 弹窗样式 */
+        #toast { position: fixed; top: 20px; right: 20px; padding: 15px 25px; border-radius: 8px; font-weight: bold; z-index: 9999; display: none; max-width: 400px; box-shadow: 0 4px 12px rgba(0,0,0,0.5); line-height: 1.5; }
+        .t-success { background: #10b981; color: #fff; }
+        .t-error { background: #ef4444; color: #fff; }
+        .t-warn { background: #f59e0b; color: #000; }
+    </style>
+</head>
+<body>
+<div id="toast"></div>
+
+<div class="container">
+    <div class="header">
+        <h1>🛡️ RAYC-A 完整控制台 (V3)</h1>
+        <button class="wallet-btn" id="connectBtn" onclick="connectWallet()">连接钱包</button>
+        <div class="wallet-info" id="walletInfo">未连接</div>
+    </div>
+
+    <div class="grid-data">
+        <div class="data-card">
+            <div class="label">代币 Owner (当前最高权限)</div>
+            <div class="value" id="dataOwner" style="font-size: 13px; color: var(--muted);">加载中...</div>
+        </div>
+        <div class="data-card">
+            <div class="label">当前税收接收地址</div>
+            <div class="value" id="dataTaxWallet" style="font-size: 13px; color: #facc15;">加载中...</div>
+        </div>
+        <div class="data-card">
+            <div class="label">交易状态 / 当前买/卖税</div>
+            <div class="value" id="dataTrading">--</div>
+        </div>
+    </div>
+
+    <div class="panel" id="adminPanel">
+        <!-- 1. 交易控制 -->
+        <h3>🚀 交易控制</h3>
+        <div class="form-row">
+            <button id="btnEnableTrading" class="btn-red" onclick="enableTrading()" style="width:100%">开启交易 (不可逆)</button>
+        </div>
+
+        <!-- 2. 基础税率 -->
+        <h3 style="margin-top:20px;">💱 基础税率 (%)</h3>
+        <div class="form-row">
+            <div class="form-group">
+                <label>买税 (填 3 代表 3%)</label>
+                <input type="number" id="inputBuyTax" step="0.1">
+            </div>
+            <div class="form-group">
+                <label>卖税 (填 5 代表 5%)</label>
+                <input type="number" id="inputSellTax" step="0.1">
+            </div>
+            <button class="btn-blue" onclick="updateTax()">保存基础税</button>
+        </div>
+
+        <!-- 3. 大额卖出惩罚 -->
+        <h3 style="margin-top:20px;">🐋 大额卖出惩罚 (防砸盘)</h3>
+        <div class="form-row">
+            <div class="form-group">
+                <label>惩罚税率 (%) <span style="color:#f59e0b">例如填 15</span></label>
+                <input type="number" id="inputHighTax" step="0.1">
+            </div>
+            <div class="form-group">
+                <label>触发阈值 (枚) <span style="color:#f59e0b">例如填 50000</span></label>
+                <input type="number" id="inputTaxThreshold">
+            </div>
+            <button class="btn-orange" onclick="updateDynamicTax()">保存大额惩罚</button>
+        </div>
+
+        <!-- 4. 限流控制 -->
+        <h3 style="margin-top:20px;">🎛️ 防巨鲸限流</h3>
+        <div class="form-row">
+            <div class="form-group">
+                <label>单笔最大交易 (枚)</label>
+                <input type="number" id="inputMaxTx">
+            </div>
+            <div class="form-group">
+                <label>钱包最大持仓 (枚)</label>
+                <input type="number" id="inputMaxWallet">
+            </div>
+            <button class="btn-blue" onclick="updateLimits()">保存限额</button>
+        </div>
+        <div class="form-row">
+            <button class="btn-green" onclick="toggleLimits(false)">关闭限流</button>
+            <button class="btn-orange" onclick="toggleLimits(true)">开启限流</button>
+        </div>
+
+        <!-- 5. 税收与分润地址管理 -->
+        <h3 style="margin-top:20px;">💰 生态钱包地址修改</h3>
+        <div class="form-row">
+            <div class="form-group">
+                <label>税收接收地址 (taxWallet)</label>
+                <input type="text" id="inputTaxWallet" placeholder="0x...">
+            </div>
+            <div class="form-group">
+                <label>分红接收地址 (dividendWallet)</label>
+                <input type="text" id="inputDividendWallet" placeholder="0x...">
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>营销接收地址 (marketingWallet)</label>
+                <input type="text" id="inputMarketingWallet" placeholder="0x...">
+            </div>
+            <button class="btn-blue" onclick="updateWallets()">保存三个地址</button>
+        </div>
+
+        <!-- 6. 黑白名单管理 -->
+        <h3 style="margin-top:20px;">📋 黑名单与免税白名单</h3>
+        <div class="form-row">
+            <div class="form-group" style="flex: 2;">
+                <label>钱包地址</label>
+                <input type="text" id="inputManageAddr" placeholder="0x...">
+            </div>
+            <div class="form-group" style="flex: 2;">
+                <label>选择操作</label>
+                <select id="selectManageAction">
+                    <option value="blacklist_true">🚫 加入黑名单 (禁止交易)</option>
+                    <option value="blacklist_false">✅ 解除黑名单</option>
+                    <option value="exclude_true">🛡️ 加入免税白名单</option>
+                    <option value="exclude_false">❌ 移出免税白名单</option>
+                </select>
+            </div>
+            <button class="btn-red" onclick="manageAddress()" style="height: 42px;">执行操作</button>
+        </div>
+
+        <!-- 👇 新增：批量黑白名单管理 👇 -->
+        <h3 style="margin-top:20px; color: #8b5cf6;">🚀 批量黑白名单操作 (仅做加法)</h3>
+        <div class="form-row">
+            <div class="form-group" style="flex: 1 1 100%;">
+                <label>批量输入钱包地址 (每行一个，支持逗号或空格分隔)</label>
+                <textarea id="inputBatchAddresses" placeholder="0x123...\n0x456..."></textarea>
+            </div>
+        </div>
+        <div class="form-row">
+            <button class="btn-green" onclick="batchProcess('exclude')">🛡️ 批量加入免税白名单</button>
+            <button class="btn-red" onclick="batchProcess('blacklist')">🚫 批量加入黑名单</button>
+        </div>
+        <!-- 👆 新增结束 👆 -->
+
+        <!-- 7. 最高权限转移 -->
+        <h3 style="margin-top:20px; color: #ef4444;">🔐 最高权限转移 (Owner)</h3>
+        <div class="form-row">
+            <div class="form-group">
+                <label>新 Owner 钱包地址 (请仔细核对)</label>
+                <input type="text" id="inputNewOwner" placeholder="0x...">
+            </div>
+            <button class="btn-red" onclick="transferOwnership()" style="height: 42px;">⚠️ 转移权限</button>
+        </div>
+        <div class="form-row">
+            <button class="btn-blue" onclick="fillSingleWallet()" style="width: 100%; background: #475569;">🔄 一键填入：我当前连接的钱包</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const CONTRACT_ADDRESS = "0xEE1959aa4c86a59A1ea082E141FF32F8FBA00F56";
+
+    const ABI = [
+        "function owner() view returns (address)",
+        "function transferOwnership(address newOwner)",
+        "function tradingEnabled() view returns (bool)",
+        "function buyTaxBps() view returns (uint256)",
+        "function sellTaxBps() view returns (uint256)",
+        "function highSellTaxBps() view returns (uint256)",
+        "function sellTaxThreshold() view returns (uint256)",
+        "function maxTxAmount() view returns (uint256)",
+        "function maxWalletAmount() view returns (uint256)",
+        "function taxWallet() view returns (address)",
+        "function dividendWallet() view returns (address)",
+        "function marketingWallet() view returns (address)",
+        "function limitsInEffect() view returns (bool)",
+        
+        "function enableTrading()",
+        "function setTax(uint256 _buyTax, uint256 _sellTax)",
+        "function setDynamicTax(uint256 _highSellTax, uint256 _threshold)",
+        "function setLimits(uint256 _maxTx, uint256 _maxWallet)",
+        "function toggleLimits(bool _enabled)",
+        "function setWallets(address _tax, address _div, address _mkt)",
+        "function setBlacklist(address _account, bool _status)",
+        "function setExcludedFromFee(address _account, bool _status)",
+        "function createPair(address _factory)"
+    ];
+
+    let provider, signer, userAddress, contract;
+    let globalAdminAddr = "";
+
+    function showToast(msg, type = 't-success') {
+        const t = document.getElementById('toast');
+        t.className = type;
+        t.innerText = msg;
+        t.style.display = 'block';
+        setTimeout(() => { t.style.display = 'none'; }, 6000);
+    }
+
+    async function connectWallet() {
+        if (!window.ethereum) return showToast("请安装钱包插件", "t-error");
+        try {
+            const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+            userAddress = accounts[0];
+            provider = new ethers.providers.Web3Provider(window.ethereum, "any");
+            signer = provider.getSigner();
+
+            const net = await provider.getNetwork();
+            if (net.chainId !== 56) return showToast("⚠️ 请切换到 BSC 主网！", "t-error");
+
+            contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+            document.getElementById("walletInfo").innerText = userAddress.slice(0,6) + "..." + userAddress.slice(-4);
+            document.getElementById("walletInfo").style.display = "block";
+            document.getElementById("connectBtn").style.display = "none";
+            
+            await checkOwner();
+        } catch(e) {
+            showToast("连接失败: " + e.message, "t-error");
+        }
+    }
+
+    async function checkOwner() {
+        try {
+            globalAdminAddr = await contract.owner();
+            document.getElementById("dataOwner").innerText = globalAdminAddr;
+            
+            if (globalAdminAddr.toLowerCase() !== userAddress.toLowerCase()) {
+                document.getElementById("dataOwner").style.color = "#ef4444";
+                showToast(`⚠️ 钱包不匹配！\n请切换为: ${globalAdminAddr}`, "t-warn");
+            } else {
+                document.getElementById("dataOwner").style.color = "#10b981";
+                document.getElementById("adminPanel").style.display = "block";
+                await loadData();
+                showToast("✅ 权限验证通过", "t-success");
+            }
+        } catch(e) {
+            showToast("读取合约失败: " + e.message, "t-error");
+        }
+    }
+
+    async function loadData() {
+        try {
+            const trading = await contract.tradingEnabled();
+            const buyTax = await contract.buyTaxBps();
+            const sellTax = await contract.sellTaxBps();
+            const highTax = await contract.highSellTaxBps();
+            const threshold = await contract.sellTaxThreshold();
+            const maxTx = await contract.maxTxAmount();
+            const maxWallet = await contract.maxWalletAmount();
+            
+            const taxW = await contract.taxWallet();
+            const divW = await contract.dividendWallet();
+            const mktW = await contract.marketingWallet();
+
+            document.getElementById("dataTaxWallet").innerText = taxW;
+            document.getElementById("dataTrading").innerHTML = trading 
+                ? `<span style="color:#10b981">已开启</span> / ${Number(buyTax)/100}% - ${Number(sellTax)/100}%`
+                : `<span style="color:#ef4444">未开启</span> / ${Number(buyTax)/100}% - ${Number(sellTax)/100}%`;
+            
+            if(trading) {
+                const btn = document.getElementById("btnEnableTrading");
+                btn.disabled = true;
+                btn.innerText = "交易已开启";
+            }
+            
+            document.getElementById("inputBuyTax").value = (Number(buyTax) / 100).toString();
+            document.getElementById("inputSellTax").value = (Number(sellTax) / 100).toString();
+            document.getElementById("inputHighTax").value = (Number(highTax) / 100).toString();
+            document.getElementById("inputTaxThreshold").value = parseFloat(ethers.utils.formatUnits(threshold, 18)).toString();
+            document.getElementById("inputMaxTx").value = parseFloat(ethers.utils.formatUnits(maxTx, 18)).toString();
+            document.getElementById("inputMaxWallet").value = parseFloat(ethers.utils.formatUnits(maxWallet, 18)).toString();
+            
+            document.getElementById("inputTaxWallet").value = taxW;
+            document.getElementById("inputDividendWallet").value = divW;
+            document.getElementById("inputMarketingWallet").value = mktW;
+
+        } catch(e) {
+            console.error(e);
+        }
+    }
+
+    async function sendTx(promiseFunc) {
+        if (!signer) return showToast("请先连接钱包", "t-error");
+        if (globalAdminAddr.toLowerCase() !== userAddress.toLowerCase()) return showToast("你不是 Owner！", "t-error");
+        
+        try {
+            showToast("⏳ 请在钱包中确认交易...", "t-warn");
+            const tx = await promiseFunc();
+            showToast("⏳ 等待链上确认...", "t-warn");
+            await tx.wait();
+            showToast("✅ 修改成功！", "t-success");
+            await loadData(); 
+        } catch(e) {
+            console.error(e);
+            let errMsg = e.reason || (e.data && e.data.message) || e.message || "交易失败";
+            showToast("❌ 失败: " + errMsg, "t-error");
+        }
+    }
+
+    // --- 核心操作 ---
+
+    function enableTrading() {
+        if(!confirm("⚠️ 开启后无法关闭，确定吗？")) return;
+        sendTx(() => contract.enableTrading());
+    }
+
+    function updateTax() {
+        const b = parseFloat(document.getElementById("inputBuyTax").value);
+        const s = parseFloat(document.getElementById("inputSellTax").value);
+        if(isNaN(b) || isNaN(s)) return showToast("请输入有效数字", "t-error");
+        sendTx(() => contract.setTax(Math.round(b * 100), Math.round(s * 100)));
+    }
+
+    function updateDynamicTax() {
+        const h = parseFloat(document.getElementById("inputHighTax").value);
+        const t = document.getElementById("inputTaxThreshold").value;
+        if(isNaN(h) || !t) return showToast("请输入大额税率和阈值", "t-error");
+        sendTx(() => contract.setDynamicTax(Math.round(h * 100), ethers.utils.parseUnits(t, 18)));
+    }
+
+    function updateLimits() {
+        const tx = document.getElementById("inputMaxTx").value;
+        const w = document.getElementById("inputMaxWallet").value;
+        if(!tx || !w) return showToast("请填写有效数值", "t-error");
+        sendTx(() => contract.setLimits(ethers.utils.parseUnits(tx, 18), ethers.utils.parseUnits(w, 18)));
+    }
+
+    function toggleLimits(enable) {
+        sendTx(() => contract.toggleLimits(enable));
+    }
+
+    function updateWallets() {
+        const tax = document.getElementById("inputTaxWallet").value.trim();
+        const div = document.getElementById("inputDividendWallet").value.trim();
+        const mkt = document.getElementById("inputMarketingWallet").value.trim();
+        
+        if(!ethers.utils.isAddress(tax) || !ethers.utils.isAddress(div) || !ethers.utils.isAddress(mkt)) {
+            return showToast("❌ 三个地址格式必须都正确", "t-error");
+        }
+        if(!confirm(`确定要修改三个收款地址吗？\n税收: ${tax}\n分红: ${div}\n营销: ${mkt}`)) return;
+        
+        sendTx(() => contract.setWallets(tax, div, mkt));
+    }
+
+    function manageAddress() {
+        const addr = document.getElementById("inputManageAddr").value.trim();
+        const action = document.getElementById("selectManageAction").value;
+        
+        if(!ethers.utils.isAddress(addr)) return showToast("❌ 地址格式错误", "t-error");
+        
+        if (action === "blacklist_true") {
+            if(!confirm(`确定要拉黑该地址吗？拉黑后将无法买卖。\n${addr}`)) return;
+            sendTx(() => contract.setBlacklist(addr, true));
+        } else if (action === "blacklist_false") {
+            sendTx(() => contract.setBlacklist(addr, false));
+        } else if (action === "exclude_true") {
+            if(!confirm(`确定加入免税白名单吗？该地址交易将不收税。\n${addr}`)) return;
+            sendTx(() => contract.setExcludedFromFee(addr, true));
+        } else if (action === "exclude_false") {
+            sendTx(() => contract.setExcludedFromFee(addr, false));
+        }
+    }
+
+    // 👇 新增：批量操作逻辑 👇
+    async function batchProcess(type) {
+        if (!signer) return showToast("请先连接钱包", "t-error");
+        if (globalAdminAddr.toLowerCase() !== userAddress.toLowerCase()) return showToast("你不是 Owner！", "t-error");
+
+        const rawInput = document.getElementById("inputBatchAddresses").value;
+        // 支持按换行、空格或逗号分割
+        const addressList = rawInput.split(/[\n,\s]+/).map(a => a.trim()).filter(a => a !== "");
+        
+        if (addressList.length === 0) return showToast("❌ 请输入至少一个地址", "t-error");
+        
+        const validAddresses = [];
+        const invalidAddresses = [];
+        for (const addr of addressList) {
+            if (ethers.utils.isAddress(addr)) {
+                validAddresses.push(addr);
+            } else {
+                invalidAddresses.push(addr);
+            }
+        }
+
+        if (validAddresses.length === 0) return showToast("❌ 没有检测到合法的地址", "t-error");
+        if (invalidAddresses.length > 0) {
+            if(!confirm(`⚠️ 检测到 ${invalidAddresses.length} 个格式错误的地址，将被忽略。\n\n是否继续执行 ${validAddresses.length} 个合法地址的操作？`)) return;
+        }
+
+        const actionName = type === 'exclude' ? "免税白名单" : "黑名单";
+        if (!confirm(`确定要将这 ${validAddresses.length} 个地址批量加入【${actionName}】吗？\n这将会触发 ${validAddresses.length} 笔独立交易，请做好连续签名的准备。`)) return;
+
+        // 串行执行，避免 Nonce 冲突
+        for (let i = 0; i < validAddresses.length; i++) {
+            const addr = validAddresses[i];
+            try {
+                showToast(`⏳ [${i+1}/${validAddresses.length}] 处理中: ${addr.slice(0,6)}...`, "t-warn");
+                
+                let txPromise;
+                if (type === 'exclude') {
+                    txPromise = contract.setExcludedFromFee(addr, true);
+                } else {
+                    txPromise = contract.setBlacklist(addr, true);
+                }
+                
+                const tx = await txPromise;
+                await tx.wait();
+                
+                // 每次成功后稍微停顿，防止前端UI卡死
+                await new Promise(r => setTimeout(r, 500));
+            } catch (e) {
+                console.error(`批量处理 ${addr} 失败:`, e);
+                showToast(`❌ 地址 ${addr.slice(0,6)}... 失败: ${e.reason || e.message}`, "t-error");
+                // 如果失败，询问是否继续剩下的
+                if(!confirm(`地址 ${addr} 执行失败，是否继续处理剩余地址？`)) break;
+            }
+        }
+        
+        showToast(`✅ 批量操作完成！成功处理 ${validAddresses.length} 个地址。`, "t-success");
+        await loadData();
+    }
+    // 👆 新增结束 👆
+
+    // 🌟 新增：一键填入当前连接钱包功能
+    function fillSingleWallet() {
+        document.getElementById("inputNewOwner").value = userAddress;
+    }
+
+    // 🌟 新增：转移最高权限功能
+    function transferOwnership() {
+        const newOwner = document.getElementById("inputNewOwner").value.trim();
+        if(!ethers.utils.isAddress(newOwner)) return showToast("❌ 格式错误，请输入正确的钱包地址", "t-error");
+        if(newOwner.toLowerCase() === userAddress.toLowerCase()) return showToast("❌ 不能转移给自己", "t-error");
+        
+        // 双重确认，防止误触
+        if(!confirm(`⚠️ 警告：您正在转移最高控制权！\n\n确定要将 Owner 转移给以下地址吗？\n${newOwner}\n\n转移后，您当前的钱包将立刻失去修改税率、拉黑、提现等所有管理权限，且不可逆！`)) return;
+        if(!confirm(`⚠️ 再确认一次！\n\n请仔细核对地址：\n${newOwner}\n\n如果填错地址，您的代币合约将永远无法再被管理！`)) return;
+
+        sendTx(() => contract.transferOwnership(newOwner));
+    }
+</script>
+</body>
+</html>
